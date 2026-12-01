@@ -8,6 +8,8 @@ Students swipe on job cards: right to apply, left to skip, up to save. Recruiter
 
 **Live demo:** https://d2cb4rmw88099b.cloudfront.net. Click any demo account on the login page; every password is `demo1234`.
 
+**Author:** Ashmit Kumar Dharma (1024030738). Cloud Computing (Lab), Thapar Institute of Engineering & Technology. Submitted to Ms. Ishani Rana.
+
 ---
 
 ## Cloud deployment on AWS
