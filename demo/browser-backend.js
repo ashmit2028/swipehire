@@ -133,15 +133,4 @@ async function request(method, url, body, token) {
   return { status: result.status, data: JSON.parse(JSON.stringify(result.data)) };
 }
 
-function reset() {
-  try { localStorage.removeItem(STORE_KEY); localStorage.removeItem('swipehire.session'); } catch { /* ignore */ }
-  location.hash = '';
-  location.reload();
-}
-
-function barHtml() {
-  return '<div class="demo-bar"><span>Live demo<span class="long">: the full app runs in your browser with sample data</span>. Password: demo1234</span>'
-    + '<button type="button" onclick="DemoBackend.reset()">Reset demo data</button></div>';
-}
-
-window.DemoBackend = { ready, request, reset, barHtml };
+window.DemoBackend = { ready, request };
