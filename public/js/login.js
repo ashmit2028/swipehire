@@ -44,11 +44,11 @@ function renderAuth(mode) {
         <button class="btn btn-primary btn-block" type="submit">Log in</button>
       </form>
       <p class="small muted" style="margin-top:14px">New here? <a href="#" data-mode="register">Create an account</a></p>
-      <div class="divider">Try a demo account (password demo1234)</div>
+      ${App.meta?.demoAccounts ? `<div class="divider">Try a demo account (password demo1234)</div>
       <div class="demo-accounts">${DEMO_ACCOUNTS.map((a) => `
         <button type="button" data-email="${esc(a.email)}"><span class="avatar" style="background:${a.color}">${esc(initials(a.name))}</span>
           <span class="grow"><b class="small">${esc(a.name)}</b><span class="faint" style="display:block">${esc(a.note)}</span></span></button>`).join('')}
-      </div>`;
+      </div>` : ''}`;
     const form = $('form', box);
     handleForm(form, async (v) => signedIn(await api('POST', '/api/auth/login', v)));
     $$('[data-email]', box).forEach((b) => {

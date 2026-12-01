@@ -240,6 +240,7 @@ async function meta({ db, ctx }) {
     },
     ai: !!(ctx && ctx.ai),
     devMode: !!(ctx && ctx.devMode),
+    demoAccounts: ctx?.demoAccounts !== false,
   };
 }
 

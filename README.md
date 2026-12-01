@@ -53,6 +53,8 @@ Everything works without these. Set them as environment variables (on Render: th
 
 On Windows PowerShell set a variable like this: `$env:SMTP_HOST="smtp.gmail.com"; npm start`
 
+For the AWS deployment, see [SwipeHire on AWS](aws/README.md).
+
 ### Using MySQL
 
 1. Create an empty database: `CREATE DATABASE swipehire CHARACTER SET utf8mb4;`

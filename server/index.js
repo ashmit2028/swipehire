@@ -5,7 +5,8 @@ const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
 const jwt = require('jsonwebtoken');
-const { openDb } = require('./db');
+const bcrypt = require('bcryptjs');
+const { openDb, rdsConfig } = require('./db');
 const { routes } = require('./core/routes');
 const { runRoute } = require('./core/dispatch');
 const { runReminders } = require('./core/services/m4-tracking');
@@ -22,11 +23,41 @@ function loadSecret() {
   return secret;
 }
 
-async function createApp({ db, secret = loadSecret(), clock = () => new Date(), mailer = createMailer(), ai = createAi() } = {}) {
-  db = db || await openDb();
+async function bootstrapAdmin(db, email) {
+  if (await db.get("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1")) return;
+  const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+  await db.run(
+    `INSERT INTO users (name, email, password_hash, role, approved, email_verified, created_at)
+     VALUES (?, ?, ?, 'admin', 1, 0, ?)`,
+    ['Placement Cell', email, passwordHash, new Date().toISOString()],
+  );
+}
+
+async function openCloudDb(mailer) {
+  const env = process.env;
+  const appUrl = new URL(env.APP_URL || 'http://localhost');
+  if (!env.JWT_SECRET || env.JWT_SECRET.length < 32 || !mailer.configured || appUrl.protocol !== 'https:' ||
+      !env.BOOTSTRAP_ADMIN_EMAIL || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.BOOTSTRAP_ADMIN_EMAIL) ||
+      env.BOOTSTRAP_ADMIN_EMAIL.length > 120) {
+    throw new Error('Cloud mode requires a JWT secret, SMTP, an HTTPS APP_URL and a placement-admin email.');
+  }
+  const db = await openDb(undefined, { mysql: rdsConfig(env), withSeed: false });
+  try {
+    await bootstrapAdmin(db, env.BOOTSTRAP_ADMIN_EMAIL.toLowerCase());
+    return db;
+  } catch (err) {
+    await db.close();
+    throw err;
+  }
+}
+
+async function createApp({ db, secret, clock = () => new Date(), mailer = createMailer(), ai = createAi() } = {}) {
+  const cloud = process.env.SWIPEHIRE_CLOUD === '1';
+  db = db || await (cloud ? openCloudDb(mailer) : openDb());
+  secret ??= loadSecret();
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1); // correct client IPs behind Render/Railway
+  app.set('trust proxy', cloud ? 2 : 1); // AWS uses an ALB and the instance's nginx proxy.
   app.use(express.json({ limit: '4mb' }));
 
   // Security headers (NFR-01)
@@ -37,7 +68,7 @@ async function createApp({ db, secret = loadSecret(), clock = () => new Date(), 
       'Referrer-Policy': 'same-origin',
       'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
     });
-    if (req.secure) res.set('Strict-Transport-Security', 'max-age=15552000');
+    if (cloud || req.secure) res.set('Strict-Transport-Security', 'max-age=15552000');
     next();
   });
 
@@ -54,7 +85,17 @@ async function createApp({ db, secret = loadSecret(), clock = () => new Date(), 
     }
   };
 
-  const ctx = { ai, devMode: !mailer.configured };
+  const ctx = { ai, devMode: !cloud && !mailer.configured, demoAccounts: !cloud };
+
+  app.get('/api/health', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      await db.get('SELECT 1');
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ ok: false });
+    }
+  });
 
   for (const route of routes) {
     app[route.method.toLowerCase()](route.path, async (req, res) => {
@@ -88,8 +129,8 @@ if (require.main === module) {
   createApp().then((app) => {
     app.listen(port, () => {
       console.log(`SwipeHire TIET is running at http://localhost:${port}`);
-      console.log(`Database: ${process.env.DATABASE_URL ? 'MySQL' : 'SQLite (swipehire.db)'} · Email: ${process.env.SMTP_HOST ? 'SMTP' : 'log only'} · AI letters: ${process.env.ANTHROPIC_API_KEY ? 'on' : 'off'}`);
-      console.log('Demo accounts (password demo1234): riya.sharma@thapar.edu, kabir.singh@thapar.edu, priya@zestly.in, placement@thapar.edu, aditya.jain@thapar.edu');
+      console.log(`Database: ${app.locals.db.kind} · Email: ${process.env.SMTP_HOST ? 'SMTP' : 'log only'} · AI letters: ${process.env.ANTHROPIC_API_KEY ? 'on' : 'off'}`);
+      if (process.env.SWIPEHIRE_CLOUD !== '1') console.log('Demo accounts use password demo1234. See the login page for account emails.');
     });
   }).catch((err) => {
     console.error('Could not start SwipeHire:', err.message);

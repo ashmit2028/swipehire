@@ -7,6 +7,7 @@
 // SQLite (default): a single file, swipehire.db, no setup needed.
 // MySQL / MariaDB: set DATABASE_URL=mysql://user:password@host:3306/swipehire
 const path = require('path');
+const fs = require('fs');
 const schemaSqlite = require('./core/schema');
 const schemaMysql = require('./core/schema.mysql');
 const { seed } = require('./core/seed');
@@ -104,18 +105,40 @@ function wrapMysql(q, pool) {
   return db;
 }
 
-async function openMysql(url) {
+async function openMysql(config) {
   const mysql = require('mysql2/promise');
-  const pool = mysql.createPool({ uri: url, connectionLimit: 10, decimalNumbers: true, supportBigNumbers: true, bigNumberStrings: false });
+  const pool = mysql.createPool({ ...config, connectionLimit: 10, decimalNumbers: true, supportBigNumbers: true, bigNumberStrings: false });
   const db = wrapMysql(pool, pool);
-  await db.exec(schemaMysql);
-  return db;
+  try {
+    await db.exec(schemaMysql);
+    return db;
+  } catch (err) {
+    await db.close();
+    throw err;
+  }
 }
 
-async function openDb(file = process.env.DB_PATH || path.join(__dirname, '..', 'swipehire.db'), { withSeed = true, url = process.env.DATABASE_URL } = {}) {
-  const db = url && /^mysql:\/\//.test(url) ? await openMysql(url) : await openSqlite(file);
+async function openDb(file = process.env.DB_PATH || path.join(__dirname, '..', 'swipehire.db'), {
+  withSeed = true, url = process.env.DATABASE_URL, mysql,
+} = {}) {
+  const config = mysql || (url && /^mysql:\/\//.test(url) ? { uri: url } : null);
+  const db = config ? await openMysql(config) : await openSqlite(file);
   if (withSeed) await seed(db);
   return db;
 }
 
-module.exports = { openDb };
+function rdsConfig(env) {
+  if (!env.RDS_HOSTNAME || !env.RDS_USERNAME || !env.RDS_PASSWORD || !env.RDS_CA_FILE) {
+    throw new Error('Cloud mode requires RDS_HOSTNAME, RDS_USERNAME, RDS_PASSWORD and RDS_CA_FILE.');
+  }
+  return {
+    host: env.RDS_HOSTNAME,
+    port: Number(env.RDS_PORT || 3306),
+    database: env.RDS_DB_NAME || 'swipehire',
+    user: env.RDS_USERNAME,
+    password: env.RDS_PASSWORD,
+    ssl: { ca: fs.readFileSync(env.RDS_CA_FILE), rejectUnauthorized: true, verifyIdentity: true },
+  };
+}
+
+module.exports = { openDb, rdsConfig };

@@ -22,6 +22,36 @@ async function freshDb() {
 
 const fakeMailer = { configured: false, processQueue: async () => {} };
 
+test('load balancer health reports database availability without returning database errors', async (t) => {
+  let available = true;
+  const db = { get: async () => {
+    if (!available) throw new Error('Private database details');
+    return { 1: 1 };
+  } };
+  const app = await createApp({ db, secret: 'test-secret', mailer: fakeMailer });
+  const server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const url = `http://127.0.0.1:${server.address().port}/api/health`;
+  const ok = await fetch(url);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await ok.json(), { ok: true });
+  available = false;
+  const unavailable = await fetch(url);
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(await unavailable.json(), { ok: false });
+});
+
+test('cloud startup requires deployment settings before opening a database', async (t) => {
+  const old = process.env.SWIPEHIRE_CLOUD;
+  process.env.SWIPEHIRE_CLOUD = '1';
+  t.after(() => {
+    if (old === undefined) delete process.env.SWIPEHIRE_CLOUD;
+    else process.env.SWIPEHIRE_CLOUD = old;
+  });
+  await assert.rejects(createApp({ mailer: fakeMailer }), /Cloud mode requires/);
+});
+
 async function startServer({ ai = null } = {}) {
   const db = await freshDb();
   const clock = { now: new Date() };

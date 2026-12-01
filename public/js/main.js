@@ -9,6 +9,7 @@ async function boot() {
   const session = Session.get();
   if (!session || !session.token) {
     App.me = null;
+    App.meta = await api('GET', '/api/meta').catch(() => null);
     renderLanding();
     return;
   }

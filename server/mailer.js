@@ -14,6 +14,7 @@ function createMailer(env = process.env) {
       host: env.SMTP_HOST,
       port: Number(env.SMTP_PORT) || 587,
       secure: Number(env.SMTP_PORT) === 465,
+      requireTLS: env.SWIPEHIRE_CLOUD === '1',
       auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
     })
     : null;

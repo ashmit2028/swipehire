@@ -1,0 +1,283 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SwipeHire on Elastic Beanstalk, EC2, RDS MySQL and an HTTPS Application Load Balancer.
+
+Parameters:
+  SourceBucket:
+    Type: String
+  SourceKey:
+    Type: String
+  PlatformArn:
+    Type: String
+  SiteHost:
+    Type: String
+    AllowedPattern: '[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+'
+  CertificateArn:
+    Type: String
+  HostedZoneId:
+    Type: String
+    Default: ''
+  PlacementAdminEmail:
+    Type: String
+    AllowedPattern: '[^\s@]+@[^\s@]+\.[^\s@]+'
+    MaxLength: 120
+  MailFrom:
+    Type: String
+    AllowedPattern: '[^\s@]+@[^\s@]+\.[^\s@]+'
+  SmtpSecretArn:
+    Type: String
+    Description: Same-Region Secrets Manager secret with username and password keys for Amazon SES SMTP.
+  AiSecretArn:
+    Type: String
+    Description: Optional Secrets Manager secret whose value is the Anthropic API key.
+    Default: ''
+  AppInstanceType:
+    Type: String
+    Default: t3.small
+  DatabaseInstanceClass:
+    Type: String
+    Default: db.t4g.micro
+
+Conditions:
+  CreateDns: !Not [!Equals [!Ref HostedZoneId, '']]
+  EnableAi: !Not [!Equals [!Ref AiSecretArn, '']]
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.81.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+  PublicRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+  InternetRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRoutes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+  PublicA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: 10.81.0.0/24
+  PublicB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: 10.81.1.0/24
+  PublicARoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicA
+      RouteTableId: !Ref PublicRoutes
+  PublicBRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicB
+      RouteTableId: !Ref PublicRoutes
+  DatabaseA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: 10.81.2.0/24
+  DatabaseB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: 10.81.3.0/24
+  AppSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Identify SwipeHire app instances to the database firewall.
+      VpcId: !Ref Vpc
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: MySQL access from SwipeHire app instances only.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref AppSecurityGroup
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: SwipeHire private database subnets.
+      SubnetIds: [!Ref DatabaseA, !Ref DatabaseB]
+  DatabaseParameters:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: Require TLS for MySQL connections.
+      Family: mysql8.4
+      Parameters:
+        require_secure_transport: 'ON'
+  DatabaseSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      GenerateSecretString:
+        SecretStringTemplate: '{"username":"swipehire_app"}'
+        GenerateStringKey: password
+        PasswordLength: 40
+        ExcludePunctuation: true
+  JwtSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: mysql
+      EngineVersion: '8.4'
+      DBInstanceClass: !Ref DatabaseInstanceClass
+      DBName: swipehire
+      MasterUsername: !Sub '{{resolve:secretsmanager:${DatabaseSecret}:SecretString:username}}'
+      MasterUserPassword: !Sub '{{resolve:secretsmanager:${DatabaseSecret}:SecretString:password}}'
+      AllocatedStorage: '20'
+      StorageType: gp3
+      StorageEncrypted: true
+      PubliclyAccessible: false
+      BackupRetentionPeriod: 7
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      DBParameterGroupName: !Ref DatabaseParameters
+      VPCSecurityGroups: [!Ref DatabaseSecurityGroup]
+  ServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: elasticbeanstalk.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {'sts:ExternalId': elasticbeanstalk}
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSElasticBeanstalkEnhancedHealth
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AWSElasticBeanstalkWebTier
+      Policies:
+        - PolicyName: ReadSwipeHireSecrets
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource:
+                  - !Ref DatabaseSecret
+                  - !Ref JwtSecret
+                  - !Ref SmtpSecretArn
+                  - !If [EnableAi, !Ref AiSecretArn, !Ref 'AWS::NoValue']
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${SourceBucket}/swipehire/*
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+  Application:
+    Type: AWS::ElasticBeanstalk::Application
+    Properties:
+      Description: SwipeHire campus placements.
+  ApplicationVersion:
+    Type: AWS::ElasticBeanstalk::ApplicationVersion
+    Properties:
+      ApplicationName: !Ref Application
+      SourceBundle:
+        S3Bucket: !Ref SourceBucket
+        S3Key: !Ref SourceKey
+  Environment:
+    Type: AWS::ElasticBeanstalk::Environment
+    DependsOn: [InternetRoute, PublicARoutes, PublicBRoutes]
+    Properties:
+      ApplicationName: !Ref Application
+      PlatformArn: !Ref PlatformArn
+      VersionLabel: !Ref ApplicationVersion
+      Tier: {Name: WebServer, Type: Standard}
+      OptionSettings:
+        - {Namespace: 'aws:elasticbeanstalk:environment', OptionName: EnvironmentType, Value: LoadBalanced}
+        - {Namespace: 'aws:elasticbeanstalk:environment', OptionName: LoadBalancerType, Value: application}
+        - {Namespace: 'aws:elasticbeanstalk:environment', OptionName: ServiceRole, Value: !GetAtt ServiceRole.Arn}
+        - {Namespace: 'aws:ec2:vpc', OptionName: VPCId, Value: !Ref Vpc}
+        - {Namespace: 'aws:ec2:vpc', OptionName: Subnets, Value: !Join [',', [!Ref PublicA, !Ref PublicB]]}
+        - {Namespace: 'aws:ec2:vpc', OptionName: ELBSubnets, Value: !Join [',', [!Ref PublicA, !Ref PublicB]]}
+        - {Namespace: 'aws:ec2:vpc', OptionName: ELBScheme, Value: public}
+        - {Namespace: 'aws:ec2:vpc', OptionName: AssociatePublicIpAddress, Value: 'true'}
+        - {Namespace: 'aws:autoscaling:launchconfiguration', OptionName: IamInstanceProfile, Value: !Ref InstanceProfile}
+        - {Namespace: 'aws:autoscaling:launchconfiguration', OptionName: SecurityGroups, Value: !Ref AppSecurityGroup}
+        - {Namespace: 'aws:autoscaling:launchconfiguration', OptionName: DisableIMDSv1, Value: 'true'}
+        - {Namespace: 'aws:ec2:instances', OptionName: InstanceTypes, Value: !Ref AppInstanceType}
+        - {Namespace: 'aws:autoscaling:asg', OptionName: MinSize, Value: '1'}
+        - {Namespace: 'aws:autoscaling:asg', OptionName: MaxSize, Value: '1'}
+        - {Namespace: 'aws:elasticbeanstalk:command', OptionName: DeploymentPolicy, Value: AllAtOnce}
+        - {Namespace: 'aws:elbv2:listener:default', OptionName: ListenerEnabled, Value: 'false'}
+        - {Namespace: 'aws:elbv2:listener:443', OptionName: ListenerEnabled, Value: 'true'}
+        - {Namespace: 'aws:elbv2:listener:443', OptionName: Protocol, Value: HTTPS}
+        - {Namespace: 'aws:elbv2:listener:443', OptionName: SSLCertificateArns, Value: !Ref CertificateArn}
+        - {Namespace: 'aws:elbv2:listener:443', OptionName: SSLPolicy, Value: ELBSecurityPolicy-TLS13-1-2-2021-06}
+        - {Namespace: 'aws:elasticbeanstalk:environment:process:default', OptionName: HealthCheckPath, Value: /api/health}
+        - {Namespace: 'aws:elasticbeanstalk:healthreporting:system', OptionName: SystemType, Value: enhanced}
+        - {Namespace: 'aws:elasticbeanstalk:cloudwatch:logs', OptionName: StreamLogs, Value: 'true'}
+        - {Namespace: 'aws:elasticbeanstalk:cloudwatch:logs', OptionName: RetentionInDays, Value: '14'}
+        - {Namespace: 'aws:elasticbeanstalk:application:environment', OptionName: APP_URL, Value: !Sub 'https://${SiteHost}'}
+        - {Namespace: 'aws:elasticbeanstalk:application:environment', OptionName: SWIPEHIRE_CLOUD, Value: '1'}
+        - {Namespace: 'aws:elasticbeanstalk:application:environment', OptionName: RDS_HOSTNAME, Value: !GetAtt Database.Endpoint.Address}
+        - {Namespace: 'aws:elasticbeanstalk:application:environment', OptionName: RDS_CA_FILE, Value: /app/rds-ca.pem}
+        - {Namespace: 'aws:elasticbeanstalk:application:environment', OptionName: BOOTSTRAP_ADMIN_EMAIL, Value: !Ref PlacementAdminEmail}
+        - {Namespace: 'aws:elasticbeanstalk:application:environment', OptionName: SMTP_HOST, Value: !Sub 'email-smtp.${AWS::Region}.${AWS::URLSuffix}'}
+        - {Namespace: 'aws:elasticbeanstalk:application:environment', OptionName: SMTP_PORT, Value: '587'}
+        - {Namespace: 'aws:elasticbeanstalk:application:environment', OptionName: MAIL_FROM, Value: !Ref MailFrom}
+        - {Namespace: 'aws:elasticbeanstalk:application:environmentsecrets', OptionName: JWT_SECRET, Value: !Ref JwtSecret}
+        - {Namespace: 'aws:elasticbeanstalk:application:environmentsecrets', OptionName: RDS_USERNAME, Value: !Sub '${DatabaseSecret}:username'}
+        - {Namespace: 'aws:elasticbeanstalk:application:environmentsecrets', OptionName: RDS_PASSWORD, Value: !Sub '${DatabaseSecret}:password'}
+        - {Namespace: 'aws:elasticbeanstalk:application:environmentsecrets', OptionName: SMTP_USER, Value: !Sub '${SmtpSecretArn}:username'}
+        - {Namespace: 'aws:elasticbeanstalk:application:environmentsecrets', OptionName: SMTP_PASS, Value: !Sub '${SmtpSecretArn}:password'}
+        - !If
+          - EnableAi
+          - {Namespace: 'aws:elasticbeanstalk:application:environmentsecrets', OptionName: ANTHROPIC_API_KEY, Value: !Ref AiSecretArn}
+          - !Ref 'AWS::NoValue'
+  SiteRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: CreateDns
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref SiteHost
+      Type: CNAME
+      TTL: '300'
+      ResourceRecords: [!GetAtt Environment.EndpointURL]
+
+Outputs:
+  SiteUrl:
+    Value: !Sub 'https://${SiteHost}'
+  LoadBalancerHost:
+    Value: !GetAtt Environment.EndpointURL
+  BeanstalkEnvironment:
+    Value: !Ref Environment
