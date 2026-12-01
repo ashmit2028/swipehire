@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SwipeHire TIET</title>
+  <meta name="theme-color" content="#7b1c2b">
+  <meta name="description" content="Campus jobs and internships for Thapar students, one swipe at a time.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- the whole app is drawn inside this div by JavaScript -->
+  <div id="app"></div>
+
+  <!-- popup window (used for super apply, offers, referral etc.) -->
+  <div class="modal" id="modal" onclick="if (event.target === this) closeModal()">
+    <div class="modal-box" id="modal-box"></div>
+  </div>
+
+  <!-- small message at the bottom of the screen -->
+  <div class="toast" id="toast"></div>
+
+  <!-- order matters: each file uses functions from the files above it -->
+  <script src="js/data.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/helpers.js"></script>
+  <script src="js/logic.js"></script>
+  <script src="js/layout.js"></script>
+  <script src="js/swipe.js"></script>
+  <script src="js/login.js"></script>
+  <script src="js/chat.js"></script>
+  <script src="js/student.js"></script>
+  <script src="js/recruiter.js"></script>
+  <script src="js/admin.js"></script>
+  <script src="js/senior.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

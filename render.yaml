@@ -1,0 +1,31 @@
+# One-click setup on Render (https://render.com): New → Blueprint → pick this repository.
+services:
+  - type: web
+    name: swipehire-tiet
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/index.js
+    healthCheckPath: /api/meta
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: JWT_SECRET
+        generateValue: true
+      # Optional: fill these in on Render's Environment page
+      - key: APP_URL
+        sync: false
+      - key: DATABASE_URL     # mysql://user:pass@host:3306/swipehire — leave empty to use SQLite
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
