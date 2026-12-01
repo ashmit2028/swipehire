@@ -1,0 +1,98 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SwipeHire coursework preview with a CloudFront HTTPS URL and a single EC2 instance managed by Elastic Beanstalk.
+
+Parameters:
+  ApplicationName:
+    Type: String
+    Default: swipehire
+  ApplicationVersion:
+    Type: String
+    MinLength: 1
+  PlatformArn:
+    Type: String
+  InstanceType:
+    Type: String
+    Default: t3.micro
+  PreviewOrigin:
+    Type: String
+    Default: ''
+    AllowedPattern: '(|[a-zA-Z0-9.-]+\.elasticbeanstalk\.com)'
+    Description: Public DNS name from Beanstalk after the environment is healthy.
+
+Conditions:
+  PublishHttps: !Not [!Equals [!Ref PreviewOrigin, '']]
+
+Resources:
+  BeanstalkRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: elasticbeanstalk.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {'sts:ExternalId': elasticbeanstalk}
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSElasticBeanstalkEnhancedHealth
+  ComputeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AWSElasticBeanstalkWebTier
+  ComputeProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref ComputeRole]
+  PreviewEnvironment:
+    Type: AWS::ElasticBeanstalk::Environment
+    Properties:
+      ApplicationName: !Ref ApplicationName
+      PlatformArn: !Ref PlatformArn
+      VersionLabel: !Ref ApplicationVersion
+      Tier: {Name: WebServer, Type: Standard}
+      OptionSettings:
+        - {Namespace: 'aws:elasticbeanstalk:environment', OptionName: EnvironmentType, Value: SingleInstance}
+        - {Namespace: 'aws:elasticbeanstalk:environment', OptionName: ServiceRole, Value: !GetAtt BeanstalkRole.Arn}
+        - {Namespace: 'aws:autoscaling:launchconfiguration', OptionName: IamInstanceProfile, Value: !Ref ComputeProfile}
+        - {Namespace: 'aws:autoscaling:launchconfiguration', OptionName: DisableIMDSv1, Value: 'true'}
+        - {Namespace: 'aws:ec2:instances', OptionName: InstanceTypes, Value: !Ref InstanceType}
+        - {Namespace: 'aws:elasticbeanstalk:healthreporting:system', OptionName: SystemType, Value: enhanced}
+        - {Namespace: 'aws:elasticbeanstalk:cloudwatch:logs', OptionName: StreamLogs, Value: 'true'}
+        - {Namespace: 'aws:elasticbeanstalk:cloudwatch:logs', OptionName: RetentionInDays, Value: '7'}
+        - {Namespace: 'aws:elasticbeanstalk:cloudwatch:logs', OptionName: DeleteOnTerminate, Value: 'true'}
+  PreviewDistribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: PublishHttps
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: SwipeHire coursework preview
+        DefaultRootObject: index.html
+        Origins:
+          - Id: swipehire-preview
+            DomainName: !Ref PreviewOrigin
+            CustomOriginConfig:
+              OriginProtocolPolicy: http-only
+        DefaultCacheBehavior:
+          TargetOriginId: swipehire-preview
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+
+Outputs:
+  Website:
+    Condition: PublishHttps
+    Value: !Sub 'https://${PreviewDistribution.DomainName}'
+  BeanstalkEnvironment:
+    Value: !Ref PreviewEnvironment

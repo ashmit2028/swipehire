@@ -1,5 +1,13 @@
 # SwipeHire on AWS
 
+## Coursework preview
+
+The browser demo uses sample data stored in each visitor's browser. You can host it on a single EC2 instance through Elastic Beanstalk and give it an AWS-managed HTTPS address through CloudFront. Use the full deployment below for real accounts, a shared database, and email.
+
+Run `./aws/package-preview.ps1` and upload the resulting ZIP to the Elastic Beanstalk application's **Application versions** tab. Launch `aws/preview.yaml` through CloudFormation with that version and a current Docker AL2023 platform ARN. Beanstalk manages the instance's web security group. Once the environment is healthy, update the stack with the environment's Beanstalk DNS name as `PreviewOrigin`. The stack outputs the HTTPS link as `Website`.
+
+## Full deployment
+
 Elastic Beanstalk deploys the app container to one EC2 instance. An Application Load Balancer serves HTTPS using an ACM certificate. RDS MySQL stores users, jobs, chats, and uploaded documents in private subnets and requires TLS connections. S3 stores the deployment ZIP, Secrets Manager stores runtime credentials, SES sends account and placement email, and CloudWatch receives the app and proxy logs.
 
 The app runs one copy of its notification and reminder workers. A deployment can briefly interrupt traffic. The database has seven days of automated backups and CloudFormation takes an RDS snapshot if the stack is deleted or the database is replaced. The stack creates a fresh database. Moving data from a local SQLite database requires a separate migration.
