@@ -4,8 +4,18 @@ Description: SwipeHire on Elastic Beanstalk, EC2, RDS MySQL and an HTTPS Applica
 Parameters:
   SourceBucket:
     Type: String
+    Default: swipehire-source-not-supplied
+    MinLength: 3
   SourceKey:
     Type: String
+    Default: ''
+  ExistingBeanstalkApplication:
+    Type: String
+    Default: ''
+  ExistingBeanstalkVersion:
+    Type: String
+    Default: version-not-supplied
+    MinLength: 1
   PlatformArn:
     Type: String
   SiteHost:
@@ -37,7 +47,22 @@ Parameters:
     Type: String
     Default: db.t4g.micro
 
+Rules:
+  ApplicationSource:
+    Assertions:
+      - Assert: !Or
+          - !And
+            - !Not [!Equals [!Ref ExistingBeanstalkApplication, '']]
+            - !Not [!Equals [!Ref ExistingBeanstalkVersion, version-not-supplied]]
+          - !And
+            - !Equals [!Ref ExistingBeanstalkApplication, '']
+            - !Equals [!Ref ExistingBeanstalkVersion, version-not-supplied]
+            - !Not [!Equals [!Ref SourceBucket, swipehire-source-not-supplied]]
+            - !Not [!Equals [!Ref SourceKey, '']]
+        AssertDescription: Provide an existing application and version, or an S3 bucket and source key.
+
 Conditions:
+  CreateApplication: !Equals [!Ref ExistingBeanstalkApplication, '']
   CreateDns: !Not [!Equals [!Ref HostedZoneId, '']]
   EnableAi: !Not [!Equals [!Ref AiSecretArn, '']]
 
@@ -196,19 +221,24 @@ Resources:
                   - !Ref JwtSecret
                   - !Ref SmtpSecretArn
                   - !If [EnableAi, !Ref AiSecretArn, !Ref 'AWS::NoValue']
-              - Effect: Allow
-                Action: s3:GetObject
-                Resource: !Sub arn:${AWS::Partition}:s3:::${SourceBucket}/swipehire/*
+              - !If
+                - CreateApplication
+                - Effect: Allow
+                  Action: s3:GetObject
+                  Resource: !Sub arn:${AWS::Partition}:s3:::${SourceBucket}/swipehire/*
+                - !Ref 'AWS::NoValue'
   InstanceProfile:
     Type: AWS::IAM::InstanceProfile
     Properties:
       Roles: [!Ref InstanceRole]
   Application:
     Type: AWS::ElasticBeanstalk::Application
+    Condition: CreateApplication
     Properties:
       Description: SwipeHire campus placements.
   ApplicationVersion:
     Type: AWS::ElasticBeanstalk::ApplicationVersion
+    Condition: CreateApplication
     Properties:
       ApplicationName: !Ref Application
       SourceBundle:
@@ -218,9 +248,9 @@ Resources:
     Type: AWS::ElasticBeanstalk::Environment
     DependsOn: [InternetRoute, PublicARoutes, PublicBRoutes]
     Properties:
-      ApplicationName: !Ref Application
+      ApplicationName: !If [CreateApplication, !Ref Application, !Ref ExistingBeanstalkApplication]
       PlatformArn: !Ref PlatformArn
-      VersionLabel: !Ref ApplicationVersion
+      VersionLabel: !If [CreateApplication, !Ref ApplicationVersion, !Ref ExistingBeanstalkVersion]
       Tier: {Name: WebServer, Type: Standard}
       OptionSettings:
         - {Namespace: 'aws:elasticbeanstalk:environment', OptionName: EnvironmentType, Value: LoadBalanced}

@@ -26,6 +26,8 @@ The script packages committed application files from Git HEAD, checks the accoun
 
 Omit `-Profile` to use the current AWS CLI session. Omit `-HostedZoneId` for external DNS. A separately supplied `-AiSecretArn` enables the existing optional Claude cover-letter integration. S3 deployment artifacts and RDS snapshots can incur charges after the environment is removed.
 
+To reuse a source bundle already uploaded in Elastic Beanstalk, pass `-ExistingBeanstalkApplication` and `-ExistingBeanstalkVersion`. When creating the stack in the CloudFormation console, supply the corresponding `ExistingBeanstalkApplication` and `ExistingBeanstalkVersion` template parameters instead of the S3 source parameters.
+
 To build just the source ZIP without contacting AWS, run `./aws/deploy.ps1 -PackageOnly`.
 
 ## Verify

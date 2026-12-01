@@ -15,15 +15,17 @@ param(
     [Parameter(ParameterSetName = 'Deploy')][string]$AiSecretArn,
     [Parameter(ParameterSetName = 'Deploy')][string]$StackName = 'swipehire',
     [Parameter(ParameterSetName = 'Deploy')][string]$PlatformArn,
+    [Parameter(ParameterSetName = 'Deploy')][string]$ExistingBeanstalkApplication,
+    [Parameter(ParameterSetName = 'Deploy')][string]$ExistingBeanstalkVersion,
     [Parameter(ParameterSetName = 'Deploy')][switch]$AllowSesSandbox
 )
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $bundle = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BundlePath)
-if (Test-Path -LiteralPath $bundle) { throw "Bundle path already exists: $bundle" }
 
 function New-SourceBundle {
+    if (Test-Path -LiteralPath $bundle) { throw "Bundle path already exists: $bundle" }
     git -C $project archive --format=zip "--output=$bundle" HEAD -- Dockerfile .dockerignore .platform package.json package-lock.json public server
     if ($LASTEXITCODE -ne 0) { throw 'Could not package the committed application from Git HEAD.' }
 }
@@ -35,6 +37,10 @@ if ($PackageOnly) {
 }
 
 $aws = (Get-Command aws -CommandType Application).Source
+$reuseVersion = [bool]$ExistingBeanstalkApplication
+if ($reuseVersion -ne [bool]$ExistingBeanstalkVersion) {
+    throw 'Supply both the existing Beanstalk application and version together.'
+}
 $cli = @('--region', $Region, '--no-cli-pager')
 if ($Profile) { $cli += @('--profile', $Profile) }
 
@@ -90,15 +96,26 @@ if (!$PlatformArn) {
 
 $template = Join-Path $PSScriptRoot 'swipehire.yaml'
 Invoke-Aws cloudformation validate-template --template-body "file://$template" --output json | Out-Null
-New-SourceBundle
+$createdBundle = $false
 try {
-    $bucket = (Invoke-Aws elasticbeanstalk create-storage-location --output json | ConvertFrom-Json).S3Bucket
-    $hash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash.ToLowerInvariant()
-    $key = "swipehire/$hash.zip"
-    Invoke-Aws s3 cp $bundle "s3://$bucket/$key" --only-show-errors
+    if ($reuseVersion) {
+        $versions = Invoke-Aws elasticbeanstalk describe-application-versions --application-name $ExistingBeanstalkApplication --version-labels $ExistingBeanstalkVersion --output json | ConvertFrom-Json
+        if ($versions.ApplicationVersions.VersionLabel -notcontains $ExistingBeanstalkVersion) {
+            throw 'The staged Beanstalk application version was not found in this account and Region.'
+        }
+        $source = @("ExistingBeanstalkApplication=$ExistingBeanstalkApplication", "ExistingBeanstalkVersion=$ExistingBeanstalkVersion")
+    } else {
+        New-SourceBundle
+        $createdBundle = $true
+        $bucket = (Invoke-Aws elasticbeanstalk create-storage-location --output json | ConvertFrom-Json).S3Bucket
+        $hash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash.ToLowerInvariant()
+        $key = "swipehire/$hash.zip"
+        Invoke-Aws s3 cp $bundle "s3://$bucket/$key" --only-show-errors
+        $source = @("SourceBucket=$bucket", "SourceKey=$key")
+    }
 
-    $parameters = @(
-        "SourceBucket=$bucket", "SourceKey=$key", "PlatformArn=$PlatformArn",
+    $parameters = $source + @(
+        "PlatformArn=$PlatformArn",
         "SiteHost=$SiteHost", "CertificateArn=$CertificateArn", "HostedZoneId=$HostedZoneId",
         "PlacementAdminEmail=$PlacementAdminEmail", "MailFrom=$MailFrom",
         "SmtpSecretArn=$SmtpSecretArn", "AiSecretArn=$AiSecretArn"
@@ -124,5 +141,5 @@ try {
         Write-Output "Point $SiteHost at the LoadBalancerHost output using a CNAME, then check https://$SiteHost/api/health."
     }
 } finally {
-    Remove-Item -LiteralPath $bundle -ErrorAction SilentlyContinue
+    if ($createdBundle) { Remove-Item -LiteralPath $bundle -ErrorAction SilentlyContinue }
 }
