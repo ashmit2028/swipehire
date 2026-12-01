@@ -518,9 +518,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--maroon); box-sha
 .kv dd { margin: 0; font-weight: 600; }
 .cover-preview { max-height: 120px; overflow: hidden; position: relative; font-size: 13px; color: var(--ink-2); white-space: pre-wrap; }
 .cover-preview::after { content: ''; position: absolute; inset: auto 0 0 0; height: 40px; background: linear-gradient(transparent, var(--surface)); }
-.demo-bar { background: #17171c; color: #fff; font-size: 12.5px; padding: 7px 14px; display: flex; justify-content: center; gap: 12px; align-items: center; flex-wrap: wrap; }
-@media (max-width: 640px) { .demo-bar .long { display: none; } }
-.demo-bar button { background: none; border: 1px solid rgba(255, 255, 255, .35); color: #fff; border-radius: 6px; padding: 2px 8px; cursor: pointer; font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 @media (max-width: 899px) {
   .toast { bottom: auto; top: 66px; transform: translate(-50%, -16px); }
