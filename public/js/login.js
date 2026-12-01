@@ -2,7 +2,6 @@
 
 function renderLanding(mode = 'login') {
   $('#app').innerHTML = `
-    ${window.DemoBackend ? window.DemoBackend.barHtml() : ''}
     <div class="landing">
       <section class="landing-art">
         <a class="wordmark" href="#"><span>Swipe<b>Hire</b></span><small>TIET</small></a>
@@ -26,7 +25,7 @@ function renderLanding(mode = 'login') {
       </section>
       <section class="auth" id="auth"></section>
     </div>
-    <button class="btn btn-ghost icon-btn" data-theme-landing aria-label="${esc(Theme.label())}" title="${esc(Theme.label())}" style="position:absolute;top:${window.DemoBackend ? 44 : 12}px;right:12px">${icon('moon')}</button>`;
+    <button class="btn btn-ghost icon-btn" data-theme-landing aria-label="${esc(Theme.label())}" title="${esc(Theme.label())}" style="position:absolute;top:12px;right:12px">${icon('moon')}</button>`;
   $('[data-theme-landing]').onclick = (e) => { Theme.set(Theme.next()); e.currentTarget.title = Theme.label(); toast(Theme.label()); };
   renderAuth(mode);
 }

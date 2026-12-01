@@ -26,7 +26,6 @@ function renderShell() {
   const navLink = (n) => `<a href="#${n.key}" data-key="${n.key}">${icon(n.icon)}<span>${esc(n.label)}</span></a>`;
 
   $('#app').innerHTML = `
-    ${window.DemoBackend ? window.DemoBackend.barHtml() : ''}
     <div class="shell">
       <aside class="sidebar" aria-label="Main menu">
         <a class="wordmark" href="#"><span>Swipe<b>Hire</b></span><small>TIET</small></a>
