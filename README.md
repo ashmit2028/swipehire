@@ -1,10 +1,45 @@
 # SwipeHire TIET
 
-A campus job and internship matching platform for Thapar Institute (UCS503 Software Engineering project).
+A campus job and internship matching platform for Thapar Institute, deployed on **Amazon Web Services** for the Cloud Computing lab project. (The application itself started as the UCS503 Software Engineering project.)
 
 Students swipe on job cards: right to apply, left to skip, up to save. Recruiters swipe back on candidates **without seeing their name or photo**. When both say yes, it's a match and a chat opens.
 
 **Version 2** adds resume PDF upload, CGPA verification by the placement cell, email alerts, Excel exports, AI-written cover letters, interview calendar invites with reminders, forgot password and email confirmation, login lockout, an activity log, dark mode, an installable app, optional MySQL and one-click deployment.
+
+**Live demo:** https://d2cb4rmw88099b.cloudfront.net. Click any demo account on the login page; every password is `demo1234`.
+
+---
+
+## Cloud deployment on AWS
+
+![SwipeHire AWS deployment architecture](docs/architecture.png)
+
+The live site runs in **ap-southeast-2 (Sydney)**. A single CloudFormation stack ([`aws/preview.yaml`](aws/preview.yaml)) creates everything:
+
+| AWS service | What it does |
+|---|---|
+| **CloudFront** | Public HTTPS address, HTTP → HTTPS redirect, gzip, global edge caching |
+| **Elastic Beanstalk** | Launches, health-checks and redeploys the app (single-instance environment) |
+| **EC2 t3.micro** | Runs the Docker container (`nginx:1.28-alpine`) on Amazon Linux 2023, IMDSv2 only |
+| **CloudFormation** | Infrastructure as code: IAM roles, Beanstalk environment, CloudFront distribution |
+| **IAM** | Beanstalk service role and EC2 instance profile (AWS-managed policies) |
+| **S3** | Stores the versioned application ZIPs Beanstalk deploys |
+| **CloudWatch Logs** | nginx and app logs, 7-day retention |
+
+The deployed page is the **browser edition** (`npm run build:demo`). It bundles the UI, an in-browser copy of the API with the same business rules, and the sample data into one `index.html`, so each visitor gets their own copy of the data.
+
+**How a new version goes live**
+
+```powershell
+npm run build:demo
+./aws/package-preview.ps1 -BundlePath dist/swipehire-aws-preview-v4.zip
+```
+
+Then, in the Elastic Beanstalk console, use **Upload and deploy** with that ZIP. In CloudFront, create an **invalidation** for `/*`.
+
+**Production design.** [`aws/swipehire.yaml`](aws/swipehire.yaml) and [`aws/deploy.ps1`](aws/deploy.ps1) run the full Node.js server behind an Application Load Balancer (ACM certificate), with RDS MySQL in private subnets, Secrets Manager, SES email and Route 53. See [SwipeHire on AWS](aws/README.md).
+
+**Project documents:** [proposal](docs/submission/SwipeHire-1-Project-Proposal.pdf) · [architecture](docs/submission/SwipeHire-2-System-Architecture.pdf) · [report](docs/submission/SwipeHire-5-Project-Report.pdf) · [demo script](docs/DEMO.md) · [screenshots](docs/screenshots)
 
 ---
 
